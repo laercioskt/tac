@@ -6,7 +6,7 @@ import os
 import io
 from pathlib import Path
 from unittest.mock import patch
-from core.file_processor import convert_csv_to_sqlite, convert_json_to_sqlite
+from core.file_processor import convert_csv_to_sqlite, convert_json_to_sqlite, convert_jsonl_to_sqlite, flatten_json_object
 
 
 @pytest.fixture
@@ -157,8 +157,244 @@ class TestFileProcessor:
         # Test with empty JSON array
         json_data = b'[]'
         table_name = "test_table"
-        
+
         with pytest.raises(Exception) as exc_info:
             convert_json_to_sqlite(json_data, table_name)
-        
+
         assert "JSON array is empty" in str(exc_info.value)
+
+
+class TestFlattenJsonObject:
+    """Test suite for the flatten_json_object utility function"""
+
+    def test_flatten_json_object_simple(self):
+        # Test basic nested object flattening
+        obj = {"user": {"name": "John"}}
+        result = flatten_json_object(obj)
+        assert result == {"user__name": "John"}
+
+    def test_flatten_json_object_multiple_levels(self):
+        # Test multiple levels of nesting
+        obj = {"user": {"profile": {"name": "John", "age": 30}}}
+        result = flatten_json_object(obj)
+        assert result == {
+            "user__profile__name": "John",
+            "user__profile__age": 30
+        }
+
+    def test_flatten_json_object_with_arrays(self):
+        # Test array flattening with primitive values
+        obj = {"tags": ["python", "fastapi", "sql"]}
+        result = flatten_json_object(obj)
+        assert result == {
+            "tags_0": "python",
+            "tags_1": "fastapi",
+            "tags_2": "sql"
+        }
+
+    def test_flatten_json_object_with_object_arrays(self):
+        # Test array of objects
+        obj = {"items": [{"id": 1, "name": "A"}, {"id": 2, "name": "B"}]}
+        result = flatten_json_object(obj)
+        assert result == {
+            "items_0__id": 1,
+            "items_0__name": "A",
+            "items_1__id": 2,
+            "items_1__name": "B"
+        }
+
+    def test_flatten_json_object_complex(self):
+        # Test deeply nested structures with both objects and arrays
+        obj = {
+            "id": 1,
+            "user": {
+                "name": "Alice",
+                "address": {
+                    "city": "NYC",
+                    "zip": "10001"
+                }
+            },
+            "tags": ["admin", "user"]
+        }
+        result = flatten_json_object(obj)
+        assert result == {
+            "id": 1,
+            "user__name": "Alice",
+            "user__address__city": "NYC",
+            "user__address__zip": "10001",
+            "tags_0": "admin",
+            "tags_1": "user"
+        }
+
+    def test_flatten_json_object_empty_dict(self):
+        # Test empty nested dict becomes None
+        obj = {"user": {}}
+        result = flatten_json_object(obj)
+        assert result == {"user": None}
+
+    def test_flatten_json_object_empty_list(self):
+        # Test empty list becomes None
+        obj = {"tags": []}
+        result = flatten_json_object(obj)
+        assert result == {"tags": None}
+
+    def test_flatten_json_object_null_values(self):
+        # Test null values are preserved
+        obj = {"name": "John", "email": None}
+        result = flatten_json_object(obj)
+        assert result == {"name": "John", "email": None}
+
+    def test_flatten_json_object_primitive_values(self):
+        # Test various primitive types
+        obj = {
+            "string": "text",
+            "number": 42,
+            "float": 3.14,
+            "boolean": True,
+            "null": None
+        }
+        result = flatten_json_object(obj)
+        assert result == obj
+
+
+class TestConvertJsonlToSqlite:
+    """Test suite for JSONL to SQLite conversion"""
+
+    def test_convert_jsonl_to_sqlite_success(self, test_db, test_assets_dir):
+        # Load real JSONL file
+        jsonl_file = test_assets_dir / "test_events.jsonl"
+        with open(jsonl_file, 'rb') as f:
+            jsonl_data = f.read()
+
+        table_name = "events"
+        result = convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        # Verify return structure
+        assert result['table_name'] == table_name
+        assert 'schema' in result
+        assert 'row_count' in result
+        assert 'sample_data' in result
+
+        # Test the returned data
+        assert result['row_count'] == 6  # 6 events in test file
+        assert len(result['sample_data']) <= 5
+
+        # Verify schema has expected columns
+        assert 'timestamp' in result['schema']
+        assert 'event_type' in result['schema']
+        assert 'user_id' in result['schema']
+        assert 'message' in result['schema']
+
+    def test_convert_jsonl_to_sqlite_nested_data(self, test_db, test_assets_dir):
+        # Load nested JSONL file
+        jsonl_file = test_assets_dir / "test_nested_data.jsonl"
+        with open(jsonl_file, 'rb') as f:
+            jsonl_data = f.read()
+
+        table_name = "nested_data"
+        result = convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        # Verify return structure
+        assert result['table_name'] == table_name
+        assert result['row_count'] == 5
+
+        # Verify nested fields are properly flattened
+        assert 'user__name' in result['schema']
+        assert 'user__email' in result['schema']
+
+        # Verify nested address fields
+        assert 'user__address__city' in result['schema']
+        assert 'user__address__zip' in result['schema']
+
+        # Verify array indexing
+        assert 'tags_0' in result['schema']
+        assert 'tags_1' in result['schema']
+
+        # Verify nested array objects
+        assert 'items_0__id' in result['schema']
+        assert 'items_0__name' in result['schema']
+        assert 'items_0__price' in result['schema']
+
+    def test_convert_jsonl_to_sqlite_schema_discovery(self, test_db):
+        # Test that all fields are discovered even when not present in all objects
+        jsonl_data = b'{"id": 1, "name": "Alice", "field_a": "value_a"}\n{"id": 2, "name": "Bob", "field_b": "value_b"}\n{"id": 3, "name": "Charlie", "field_c": "value_c"}'
+
+        table_name = "schema_test"
+        result = convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        # All fields should be in schema
+        assert 'id' in result['schema']
+        assert 'name' in result['schema']
+        assert 'field_a' in result['schema']
+        assert 'field_b' in result['schema']
+        assert 'field_c' in result['schema']
+
+        # Verify row count
+        assert result['row_count'] == 3
+
+    def test_convert_jsonl_to_sqlite_invalid_jsonl(self, test_db):
+        # Test error handling for malformed JSONL
+        jsonl_data = b'{"id": 1, "name": "Alice"}\ninvalid json line\n{"id": 2}'
+
+        table_name = "test_table"
+
+        with pytest.raises(Exception) as exc_info:
+            convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        assert "Error converting JSONL to SQLite" in str(exc_info.value)
+        assert "Invalid JSON" in str(exc_info.value)
+
+    def test_convert_jsonl_to_sqlite_empty_file(self, test_db):
+        # Test error handling for empty files
+        jsonl_data = b''
+
+        table_name = "test_table"
+
+        with pytest.raises(Exception) as exc_info:
+            convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        assert "JSONL file is empty" in str(exc_info.value)
+
+    def test_convert_jsonl_to_sqlite_empty_lines(self, test_db):
+        # Test that empty lines are skipped gracefully
+        jsonl_data = b'{"id": 1, "name": "Alice"}\n\n{"id": 2, "name": "Bob"}\n\n\n{"id": 3, "name": "Charlie"}'
+
+        table_name = "test_table"
+        result = convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        # Should have 3 rows despite empty lines
+        assert result['row_count'] == 3
+
+    def test_convert_jsonl_to_sqlite_single_object(self, test_db):
+        # Test JSONL with a single object
+        jsonl_data = b'{"id": 1, "name": "Alice", "age": 30}'
+
+        table_name = "single_row"
+        result = convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        assert result['row_count'] == 1
+        assert 'id' in result['schema']
+        assert 'name' in result['schema']
+        assert 'age' in result['schema']
+
+    def test_convert_jsonl_to_sqlite_not_object(self, test_db):
+        # Test error when line contains non-object JSON
+        jsonl_data = b'[1, 2, 3]\n{"id": 2}'
+
+        table_name = "test_table"
+
+        with pytest.raises(Exception) as exc_info:
+            convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        assert "Expected JSON object" in str(exc_info.value)
+
+    def test_convert_jsonl_to_sqlite_column_name_cleaning(self, test_db):
+        # Test that column names are cleaned
+        jsonl_data = b'{"User Name": "Alice", "Email-Address": "alice@example.com"}'
+
+        table_name = "test_table"
+        result = convert_jsonl_to_sqlite(jsonl_data, table_name)
+
+        # Verify columns were cleaned
+        assert 'user_name' in result['schema']
+        assert 'email_address' in result['schema']
