@@ -1,0 +1,6 @@
+{"timestamp": "2024-01-15T10:30:00Z", "event_type": "login", "user_id": 1001, "message": "User logged in successfully"}
+{"timestamp": "2024-01-15T10:35:22Z", "event_type": "page_view", "user_id": 1001, "message": "Viewed dashboard", "page": "/dashboard"}
+{"timestamp": "2024-01-15T10:42:15Z", "event_type": "search", "user_id": 1002, "message": "Search query executed", "query": "python tutorials"}
+{"timestamp": "2024-01-15T11:05:30Z", "event_type": "logout", "user_id": 1001, "message": "User logged out"}
+{"timestamp": "2024-01-15T11:15:45Z", "event_type": "error", "user_id": 1003, "message": "Failed to load resource", "error_code": 404}
+{"timestamp": "2024-01-15T11:30:00Z", "event_type": "login", "user_id": 1002, "message": "User logged in successfully", "ip_address": "192.168.1.100"}

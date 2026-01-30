@@ -1,0 +1,5 @@
+{"id": 1, "name": "Alice", "user": {"name": "alice_user", "email": "alice@example.com"}, "tags": ["python", "fastapi", "sql"], "active": true}
+{"id": 2, "name": "Bob", "user": {"name": "bob_user", "email": "bob@example.com", "address": {"city": "NYC", "zip": "10001"}}, "tags": ["javascript"], "score": 95.5}
+{"id": 3, "name": "Charlie", "items": [{"id": 101, "name": "Item A", "price": 29.99}, {"id": 102, "name": "Item B", "price": 49.99}], "active": false}
+{"id": 4, "name": "Diana", "user": {"name": "diana_user"}, "tags": [], "metadata": {"created": "2024-01-15", "source": "api"}}
+{"id": 5, "name": "Eve", "complex": {"nested": {"deeply": {"value": 42}}}, "items": [{"id": 201, "quantity": 5}], "tags": ["admin", "superuser"]}
